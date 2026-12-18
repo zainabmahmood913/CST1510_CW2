@@ -4,57 +4,52 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-# Settings
-URL = "https://disease.sh/v3/covid-19/countries"
-PARAMS = {}
-RECORDS_KEY = None
 
-RENAME = {}
-KEEP = ["country", "continent", "cases", "deaths", "population"]
-MUST_HAVE = ["cases", "continent"]
+class DataFetcher:
 
-RAW_FILE = Path(__file__).resolve().parents[2] / "DATA" / "raw.csv"
+    def __init__(self):
+        self.url = "https://disease.sh/v3/covid-19/countries"
+        self.params = {}
+        self.records_key = None
+        self.rename = {}
+        self.keep = ["country", "continent", "cases",
+                     "deaths", "population"]
+        self.must_have = ["cases", "continent"]
+        self.raw_file = Path(__file__).resolve().parents[2] / "DATA" / "raw.csv"
 
+    def get_data(self):
+        try:
+            response = requests.get(
+                self.url, params=self.params, timeout=15
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as error:
+            print("Could not get the data:", error)
+            return None
 
-# Functions
+    def make_table(self, data):
+        records = data[self.records_key] if self.records_key else data
+        return pd.json_normalize(records, sep="_")
 
-def get_data(url, params):
-    """Get data from the API."""
-    try:
-        response = requests.get(url, params=params, timeout=15)
-        response.raise_for_status()
-        return response.json()
-    except requests.RequestException as error:
-        print("Could not get the data:", error)
-        return None
+    def tidy_data(self, df):
+        df = df.rename(columns=self.rename)
+        df = df[self.keep]
+        df = df.dropna(subset=self.must_have)
+        return df
 
-
-def make_table(data, records_key):
-    """Convert JSON into a pandas table."""
-    records = data[records_key] if records_key else data
-    return pd.json_normalize(records, sep="_")
-
-
-def tidy_data(df):
-    """Rename, keep and clean columns."""
-    df = df.rename(columns=RENAME)
-    df = df[KEEP]
-    df = df.dropna(subset=MUST_HAVE)
-    return df
-
-
-def save_data(df, path):
-    """Save the table as CSV."""
-    path.parent.mkdir(exist_ok=True, parents=True)
-    df.to_csv(path, index=False)
-    print(f"Saved {len(df)} rows to {path}")
+    def save_data(self, df):
+        self.raw_file.parent.mkdir(exist_ok=True, parents=True)
+        df.to_csv(self.raw_file, index=False)
+        print(f"Saved {len(df)} rows to {self.raw_file}")
 
 
 if __name__ == "__main__":
-    data = get_data(URL, PARAMS)
+    fetcher = DataFetcher()
+    data = fetcher.get_data()
 
     if data is not None:
-        table = make_table(data, RECORDS_KEY)
-        table = tidy_data(table)
+        table = fetcher.make_table(data)
+        table = fetcher.tidy_data(table)
         print(table.head())
-        save_data(table, RAW_FILE)
+        fetcher.save_data(table)
